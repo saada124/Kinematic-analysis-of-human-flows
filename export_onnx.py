@@ -60,23 +60,32 @@ def export_and_benchmark():
     os.makedirs("outputs/benchmark", exist_ok=True)
 
     specs = [
-        ("MLP", MotionMLP(seq_len=30, num_landmarks=33, num_classes=len(CLASSES)),
-         "models/checkpoints/best_motion_mlp.pth", (1, 1980)),
-        ("1D-CNN", Motion1DCNN(num_landmarks=33, num_classes=len(CLASSES)),
-         "models/checkpoints/best_motion_cnn1d.pth", (1, 30, 33, 2)),
-        ("Bi-LSTM", MotionLSTM(num_landmarks=33, hidden_size=64, num_layers=2, num_classes=len(CLASSES)),
-         "models/checkpoints/best_motion_lstm.pth", (1, 30, 33, 2)),
+        ("MLP", "mlp", MotionMLP, "models/checkpoints/best_motion_mlp.pth", True),
+        ("1D-CNN", "cnn1d", Motion1DCNN, "models/checkpoints/best_motion_cnn1d.pth", False),
+        ("Bi-LSTM", "lstm", MotionLSTM, "models/checkpoints/best_motion_lstm.pth", False),
     ]
 
     rows: List[Dict] = []
 
-    for name, model, ckpt_path, shape in specs:
+    for name, key, cls, ckpt_path, is_flat in specs:
         if not os.path.exists(ckpt_path):
             print(f"[AVERTISSEMENT] Checkpoint manquant pour {name} : {ckpt_path} (exécutez train_benchmark.py)")
             continue
 
-        model.load_state_dict(torch.load(ckpt_path, map_location="cpu", weights_only=True))
+        state_dict = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+        if key == "mlp" and "net.0.weight" in state_dict:
+            fdim = int(state_dict["net.0.weight"].shape[1]) // 30
+        elif key == "cnn1d" and "conv1.weight" in state_dict:
+            fdim = int(state_dict["conv1.weight"].shape[1])
+        elif key == "lstm" and "lstm.weight_ih_l0" in state_dict:
+            fdim = int(state_dict["lstm.weight_ih_l0"].shape[1])
+        else:
+            fdim = 66
+
+        model = cls(features_per_frame=fdim)
+        model.load_state_dict(state_dict)
         model.eval()
+        shape = (1, 30 * fdim) if is_flat else (1, 30, fdim)
 
         dummy_torch = torch.randn(*shape, dtype=torch.float32)
         dummy_np = dummy_torch.numpy()

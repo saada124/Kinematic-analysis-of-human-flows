@@ -252,7 +252,8 @@ def train_single_model(
             all_targets.extend(by.numpy())
 
     metrics = compute_metrics(np.array(all_targets), np.array(all_preds), len(CLASSES))
-    latency_ms = measure_cpu_latency(model, (1, 30, 33, 2))
+    features_per_frame = int(getattr(model, "features_per_frame", 66))
+    latency_ms = measure_cpu_latency(model, (1, 30, features_per_frame))
     size_kb = os.path.getsize(checkpoint_path) / 1024.0
     num_params = sum(p.numel() for p in model.parameters())
 
@@ -275,31 +276,82 @@ def run_benchmark(epochs: int = 25, batch_size: int = 32):
     os.makedirs("models/checkpoints", exist_ok=True)
     os.makedirs("outputs/benchmark", exist_ok=True)
 
-    # 1. Jeu de données unifié (4D : N x 30 x 33 x 2)
-    X, y = generate_benchmark_dataset(n_samples_per_class=400, seq_len=30, seed=42)
-    dataset = PoseSequenceDataset(X, y, flatten=False)
+    # 1. Chargement du dataset réel (data/processed/dataset.npz) ou fallback synthétique enrichi (72 features)
+    npz_path = "data/processed/dataset.npz"
+    if os.path.exists(npz_path):
+        data = np.load(npz_path)
+        X_train, y_train = data["X_train"], data["y_train"]
+        X_val, y_val = data["X_val"], data["y_val"]
+        features_per_frame = int(X_train.shape[-1])
+        train_set = PoseSequenceDataset(X_train, y_train, flatten=False)
+        if len(X_val) > 0:
+            val_set = PoseSequenceDataset(X_val, y_val, flatten=False)
+            test_set = val_set
+        else:
+            val_set = train_set
+            test_set = train_set
+        train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True)
+        val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False)
+        test_loader = DataLoader(test_set, batch_size=batch_size, shuffle=False)
+        print(f"[Dataset Réel] {npz_path} | Train={len(train_set)}, Val/Test={len(val_set)}, Features={features_per_frame}")
+    else:
+        X_pose, y = generate_benchmark_dataset(n_samples_per_class=400, seq_len=30, seed=42)
+        # Ajout des 6 caractéristiques cinématiques synthétiques pour un vecteur (N, 30, 72)
+        N, T, _, _ = X_pose.shape
+        kin = np.zeros((N, T, 6), dtype=np.float32)
+        rng_k = np.random.default_rng(42)
+        for i in range(N):
+            cls_name = CLASSES[y[i]]
+            if cls_name == "Immobile":
+                kin[i, :, 2] = rng_k.uniform(0.0, 0.25, size=T)       # speed_norm
+                kin[i, :, 3] = rng_k.uniform(0.0, 0.12, size=T)       # torso_angle_norm
+                kin[i, :, 4] = rng_k.uniform(0.35, 0.55, size=T)      # aspect_ratio
+                kin[i, :, 5] = rng_k.uniform(1.5, 1.9, size=T)        # hip_ankle_ratio
+            elif cls_name == "Marche":
+                vx = rng_k.choice([-1.0, 1.0]) * rng_k.uniform(0.8, 1.6)
+                kin[i, :, 0] = vx + rng_k.normal(0, 0.1, size=T)
+                kin[i, :, 2] = np.abs(kin[i, :, 0])
+                kin[i, :, 3] = rng_k.uniform(0.05, 0.20, size=T)
+                kin[i, :, 4] = rng_k.uniform(0.40, 0.65, size=T)
+                kin[i, :, 5] = rng_k.uniform(1.4, 1.85, size=T)
+            elif cls_name == "Course":
+                vx = rng_k.choice([-1.0, 1.0]) * rng_k.uniform(2.5, 4.5)
+                kin[i, :, 0] = vx + rng_k.normal(0, 0.2, size=T)
+                kin[i, :, 2] = np.abs(kin[i, :, 0])
+                kin[i, :, 3] = rng_k.uniform(0.15, 0.35, size=T)
+                kin[i, :, 4] = rng_k.uniform(0.55, 0.85, size=T)
+                kin[i, :, 5] = rng_k.uniform(1.1, 1.65, size=T)
+            elif cls_name == "Chute":
+                kin[i, :10, 3] = rng_k.uniform(0.05, 0.2, size=10)
+                kin[i, 10:18, 1] = rng_k.uniform(2.0, 4.5, size=8)    # vy_norm chute rapide
+                kin[i, 10:, 2] = rng_k.uniform(0.2, 2.5, size=T - 10)
+                kin[i, 14:, 3] = rng_k.uniform(0.65, 1.0, size=T - 14) # corps horizontal
+                kin[i, 14:, 4] = rng_k.uniform(1.2, 2.2, size=T - 14)  # aspect_ratio allongé
+                kin[i, 14:, 5] = rng_k.uniform(-0.2, 0.6, size=T - 14) # hanches basses
+        X = np.concatenate([X_pose.reshape(N, T, -1), kin], axis=2)
+        features_per_frame = X.shape[-1]
+        dataset = PoseSequenceDataset(X, y, flatten=False)
 
-    n_total = len(dataset)
-    n_train = int(0.70 * n_total)
-    n_val = int(0.15 * n_total)
-    n_test = n_total - n_train - n_val
+        n_total = len(dataset)
+        n_train = int(0.70 * n_total)
+        n_val = int(0.15 * n_total)
+        n_test = n_total - n_train - n_val
 
-    gen = torch.Generator().manual_seed(42)
-    train_set, val_set, test_set = random_split(dataset, [n_train, n_val, n_test], generator=gen)
+        gen = torch.Generator().manual_seed(42)
+        train_set, val_set, test_set = random_split(dataset, [n_train, n_val, n_test], generator=gen)
 
-    train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True)
-    val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False)
-    test_loader = DataLoader(test_set, batch_size=batch_size, shuffle=False)
-
-    print(f"[Dataset] Total={n_total} séquences | Train={n_train}, Val={n_val}, Test={n_test}")
+        train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True)
+        val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False)
+        test_loader = DataLoader(test_set, batch_size=batch_size, shuffle=False)
+        print(f"[Dataset Synthétique Enrichi] Total={n_total} | Train={n_train}, Val={n_val}, Test={n_test}, Features={features_per_frame}")
 
     # 2. Définition des 3 modèles candidats
     models_spec = [
-        ("MLP", MotionMLP(seq_len=30, num_landmarks=33, num_classes=len(CLASSES)),
+        ("MLP", MotionMLP(seq_len=30, features_per_frame=features_per_frame, num_classes=len(CLASSES)),
          "models/checkpoints/best_motion_mlp.pth"),
-        ("1D-CNN", Motion1DCNN(num_landmarks=33, num_classes=len(CLASSES)),
+        ("1D-CNN", Motion1DCNN(features_per_frame=features_per_frame, num_classes=len(CLASSES)),
          "models/checkpoints/best_motion_cnn1d.pth"),
-        ("Bi-LSTM", MotionLSTM(num_landmarks=33, hidden_size=64, num_layers=2, num_classes=len(CLASSES)),
+        ("Bi-LSTM", MotionLSTM(features_per_frame=features_per_frame, hidden_size=64, num_layers=2, num_classes=len(CLASSES)),
          "models/checkpoints/best_motion_lstm.pth")
     ]
 
