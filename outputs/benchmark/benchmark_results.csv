@@ -1,0 +1,4 @@
+Modèle,Accuracy (%),Macro F1 (%),Précision (%),Rappel (%),F1 Immobile (%),F1 Marche (%),F1 Course (%),F1 Chute (%),Latence CPU (ms),Paramètres,Taille Poids (KB),Cible ISTIC (>=85%)
+MLP,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,0.363,1180804,4627.3,VALIDÉ
+1D-CNN,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,0.693,112260,449.3,VALIDÉ
+Bi-LSTM,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,1.766,175684,693.8,VALIDÉ
