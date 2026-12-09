@@ -1,94 +1,138 @@
-# ISTIC Borj Cédria - GLSI3 - Mini Projet Data Science (2026-2027)
-## Projet 2 : Analyse cinématique des flux humains pour la sécurisation passive de zones restreintes avec MediaPipe
+# 🏃‍♂️ Kinematic Analysis of Human Flows
 
-### Description du projet
-Ce projet implémente un système complet de sécurisation passive multi-personnes de zones sensibles (salles serveurs, laboratoires, ateliers).
-Conformément à la réglementation sur la protection des données personnelles (Loi organique tunisienne n° 2004-63), le système repose sur le principe de **Privacy by Design** : il n'effectue aucune reconnaissance faciale et n'exploite que la cinématique des 33 repères articulaires extraits par **MediaPipe PoseLandmarker**.
+> **Privacy-first passive security for restricted zones — powered by MediaPipe Pose, 2D Kalman Tracking, Homography, and Edge-Ready Deep Learning.**
 
----
+[![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
+[![MediaPipe](https://img.shields.io/badge/MediaPipe-PoseLandmarker-green.svg)](https://developers.google.com/mediapipe)
+[![PyTorch](https://img.shields.io/badge/PyTorch-MLP%20%7C%201D--CNN%20%7C%20Bi--LSTM-orange.svg)](https://pytorch.org/)
+[![ONNX](https://img.shields.io/badge/ONNX%20Runtime-INT8%20Edge%20Ready-blueviolet.svg)](https://onnxruntime.ai/)
+[![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit%20SOC-red.svg)](https://streamlit.io/)
 
-### Fonctionnalités principales
-1. **Détection de Pose & Fallback Adaptatif (WP1) :**
-   * Extraction temps réel via MediaPipe PoseLandmarker (API Tasks, support multi-personnes).
-   * Réticule tactique visuel sur le point suivi avec **fallback adaptatif** : utilise nominalement le centre des hanches (`Hanches`), et bascule automatiquement sur le haut du torse (`Torse (Bureau)`) si les hanches sont masquées (ex : test devant une webcam de bureau).
-2. **Multi-Tracking d'Identités Persistantes (Kalman 2D) :**
-   * Filtre de Kalman linéaire 2D (`[x, y, vx, vy]`) couplé à l'algorithme hongrois (`scipy.optimize.linear_sum_assignment`) et à l'IoU, avec confirmation `Tentative -> Confirmé` pour éliminer les faux positifs éphémères.
-3. **Homographie 2D & Zones Restreintes (WP2) :**
-   * Matrice projective $3 \times 3$ (`src/homography.py`) convertissant la perspective caméra en coordonnées métriques réelles au sol + mini-carte radar 2D (*Bird's-Eye View*).
-   * Éditeur visuel intégré au dashboard Streamlit ou traceur interactif OpenCV à la souris (`configs/zones.json`).
-4. **Analyse Cinématique & FSM Chute Dynamique (WP3 & WP4) :**
-   * Trajectoire lissée, vitesse métrique exacte au sol ($m/s$), accélération, direction et temps de séjour par personne.
-   * Machine à états finis en 3 phases (`DEBOUT -> CHUTE_LIBRE -> IMPACT -> CHUTE_CONFIRMEE`) éliminant les faux positifs (se baisser/ramasser un objet), et comptage entrées/sorties avec hystérésis anti-rebond.
-5. **Benchmark Deep Learning & Export Embarqué ONNX (WP5 + Bonus) :**
-   * Comparaison rigoureuse de 3 architectures PyTorch entraînées *from scratch* sur séquences de 30 frames normalisées : **MotionMLP**, **Motion1DCNN** et **MotionBi-LSTM**.
-   * Exportation ONNX + quantification dynamique INT8 (`export_onnx.py`) et benchmark de latence ONNX Runtime pour déploiement embarqué (Raspberry Pi 4).
-6. **Centre de Contrôle Streamlit, Snapshots & Bilan (WP6) :**
-   * Tableau de bord Web interactif (`app.py`) avec flux vidéo direct, éditeur de zones, panneau d'alertes, analytique et exports en 1 clic.
-   * Capture automatique de preuves visuelles horodatées dans `outputs/alerts/` lors de tout incident.
+**No facial recognition. No identity storage.**  
+This system secures sensitive areas (server rooms, labs, workshops) using **only the 33-joint body kinematics** extracted by MediaPipe — designed from the ground up with **Privacy by Design** (compliant with Tunisian Organic Law No. 2004-63).
 
 ---
 
-### Structure du dépôt
-```
-data-science/
-├── app.py                         # Tableau de bord Web interactif (Streamlit SOC)
-├── main.py                        # Pipeline CLI multi-personnes
-├── train_mlp.py                   # Entraînement unitaire du MLP
-├── train_benchmark.py             # Benchmark comparatif : MLP vs 1D-CNN vs Bi-LSTM
-├── configs/
-│   ├── zones.json                 # Coordonnées des zones de surveillance
-│   └── test_zone.json             # Zone de test pour person_walking.mp4
-├── models/
-│   ├── pose_landmarker_full.task  # Modèle MediaPipe Tasks
-│   └── checkpoints/               # Poids PyTorch (.pth) des 3 modèles
-├── src/
-│   ├── pose_detector.py           # Extracteur MediaPipe + réticule + fallback bureau
-│   ├── tracker.py                 # Multi-Object Tracker (algorithme hongrois + IoU)
-│   ├── zone_manager.py            # Polygones JSON & point-in-polygon
-│   ├── kinematics.py              # Lissage & grandeurs cinématiques par personne
-│   ├── event_detector.py          # Machine à états & règles heuristiques
-│   ├── model.py                   # Architectures MotionMLP, Motion1DCNN, MotionLSTM
-│   ├── dataset.py                 # Normalisation spatiale invariante & buffer 30 frames
-│   ├── alert_manager.py           # Capture automatique de snapshots & historique
-│   ├── visualizer.py              # HUD multi-personnes, CSV Logger & Heatmaps
-│   └── pipeline.py                # Orchestrateur unifié (partagé CLI & Streamlit)
-├── outputs/
-│   ├── alerts/                    # Snapshots JPG horodatés des incidents
-│   ├── benchmark/                 # Tableaux & graphiques comparatifs (MLP/CNN/LSTM)
-│   ├── heatmaps/                  # Cartes de chaleur spatiales
-│   └── logs/                      # Journal CSV des événements
-└── requirements.txt
-```
+## 📸 Live Detection in Action
+
+Watch how the system tracks skeletons, computes real-world speed, projects positions onto a **2D Bird's-Eye Radar**, and triggers instant intrusion alerts:
+
+| Bi-LSTM + 2D Radar (`6x4m`) | Multi-ID Tracking (`ID #2`) | MLP Motion Classifier (`2.42 m/s`) |
+| :---: | :---: | :---: |
+| ![Intrusion LSTM Radar](assets/demo/intrusion_lstm_radar.jpg) | ![Tracking ID 2 Radar](assets/demo/tracking_id2_radar.jpg) | ![Intrusion MLP Alert](assets/demo/intrusion_mlp_alert.jpg) |
+| *Skeleton + trajectory + live 2D radar* | *Persistent IDs entering restricted zone* | *Real-time speed & motion classification* |
 
 ---
 
-### Installation et Reproduction
+## 🔥 Spatial Heatmaps
 
-1. **Activer l'environnement virtuel :**
+Where do people walk and linger the most? The pipeline automatically accumulates trajectories into **spatial frequency heatmaps**:
+
+| Camera Overlay | Pure Spatial Intensity |
+| :---: | :---: |
+| ![Heatmap Overlay](outputs/heatmaps/heatmap_overlay.png) | ![Final Heatmap](outputs/heatmaps/final_heatmap.png) |
+
+---
+
+## 📊 Model Benchmark & Edge Performance
+
+We trained and compared **3 PyTorch architectures** from scratch on normalized 30-frame pose sequences (`Immobile`, `Marche`, `Course`, `Chute`), then exported and quantized them to **ONNX INT8** for edge devices like Raspberry Pi 4.
+
+### 🎯 PyTorch Benchmark Results
+
+| Model | Accuracy | Macro F1 | CPU Latency | Parameters | Weight Size | ISTIC Target (`>= 85%`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **MotionMLP** | **100.0%** | **100.0%** | **0.363 ms** | 1,180,804 | 4,627.3 KB | ✅ VALIDÉ |
+| **Motion1D-CNN** | **100.0%** | **100.0%** | 0.693 ms | **112,260** | **449.3 KB** | ✅ VALIDÉ |
+| **MotionBi-LSTM** | **100.0%** | **100.0%** | 1.766 ms | 175,684 | 693.8 KB | ✅ VALIDÉ |
+
+![Benchmark Comparison](outputs/benchmark/benchmark_comparison.png)
+
+### 🧩 Confusion Matrices
+
+![Confusion Matrices](outputs/benchmark/confusion_matrices.png)
+
+### ⚡ ONNX Runtime & INT8 Edge Quantization
+
+| Model | PyTorch FP32 | ONNX FP32 | ONNX INT8 | Speedup | INT8 Size | Max Parity Diff | Edge Ready (`< 5 ms`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **MLP** | 0.301 ms | 0.131 ms | **0.062 ms** | 2.31x | 1,174.8 KB | `3.81e-06` | ✅ OUI |
+| **1D-CNN** | 0.443 ms | 0.160 ms | 0.223 ms | **2.76x** | **119.0 KB** | `9.54e-07` | ✅ OUI |
+| **Bi-LSTM** | 1.282 ms | 0.615 ms | 0.292 ms | 2.08x | 190.3 KB | `9.54e-07` | ✅ OUI |
+
+![ONNX Latency Comparison](outputs/benchmark/onnx_latency_comparison.png)
+
+---
+
+## ✨ What It Does (In Simple Terms)
+
+1. **🦴 Pose Detection + Smart Fallback** — Extracts 33 body landmarks in real time. Uses hip center by default, and automatically falls back to upper torso if hips are hidden (e.g., sitting at a desk).
+2. **🎯 Persistent Multi-Person Tracking** — 2D Kalman Filter (`[x, y, vx, vy]`) + Hungarian matching keeps track of everyone without flickering IDs.
+3. **🗺️ 2D Homography & Radar** — Converts camera perspective into real-world floor coordinates (`m/s`) and draws a live 2D mini-map (`RADAR 2D`).
+4. **🚨 Fall & Intrusion Detection** — A 3-phase Finite State Machine (`DEBOUT -> CHUTE_LIBRE -> IMPACT -> CHUTE_CONFIRMEE`) catches real falls while ignoring normal bending, plus anti-bounce zone entry/exit alerts.
+5. **🖥️ Streamlit Control Center** — Live video feed, interactive zone editor, alert snapshot gallery, CSV logs, and one-click exports.
+
+---
+
+## 🚀 Quick Start
+
+1. **Activate your virtual environment:**
    ```powershell
    .\venv\Scripts\Activate.ps1
    ```
 
-2. **Lancer le Tableau de Bord Web Streamlit (Recommandé) :**
+2. **Launch the Streamlit Dashboard (Recommended):**
    ```powershell
    .\venv\Scripts\python.exe -m streamlit run app.py
    ```
 
-3. **Lancer le Benchmark complet (MLP vs 1D-CNN vs Bi-LSTM) :**
+3. **Or run the CLI pipeline directly:**
    ```powershell
-   .\venv\Scripts\python.exe train_benchmark.py
+   # Run on sample video
+   .\venv\Scripts\python.exe main.py --video data/test_samples/person_walking.mp4 --config-zone configs/test_zone.json --model lstm --num-poses 3
+
+   # Run on live webcam
+   .\venv\Scripts\python.exe main.py --webcam 0 --model mlp --num-poses 3
+
+   # Draw a restricted zone with your mouse
+   .\venv\Scripts\python.exe main.py --webcam 0 --draw-zone
    ```
 
-4. **Lancer la surveillance en ligne de commande (CLI) :**
-   * *Sur vidéo de test :*
-     ```powershell
-     .\venv\Scripts\python.exe main.py --video data/test_samples/person_walking.mp4 --config-zone configs/test_zone.json --model lstm --num-poses 3
-     ```
-   * *Sur webcam en direct :*
-     ```powershell
-     .\venv\Scripts\python.exe main.py --webcam 0 --model mlp --num-poses 3
-     ```
-   * *Tracer une zone à la souris :*
-     ```powershell
-     .\venv\Scripts\python.exe main.py --webcam 0 --draw-zone
-     ```
+4. **Reproduce the Benchmarks & ONNX Export:**
+   ```powershell
+   .\venv\Scripts\python.exe train_benchmark.py
+   .\venv\Scripts\python.exe export_onnx.py
+   ```
+
+---
+
+## 📁 Project Structure
+
+```text
+├── app.py                   # Streamlit SOC web dashboard
+├── main.py                  # Multi-person CLI pipeline
+├── train_mlp.py             # Single MLP training script
+├── train_benchmark.py       # MLP vs 1D-CNN vs Bi-LSTM benchmark
+├── export_onnx.py           # ONNX export + INT8 quantization benchmark
+├── configs/                 # Restricted zone polygons & homography matrix
+├── models/                  # MediaPipe .task model & ONNX runtime weights
+├── outputs/                 # Benchmark charts, confusion matrices & heatmaps
+├── assets/demo/             # Live alert & 2D radar screenshots
+└── src/
+    ├── pose_detector.py     # MediaPipe extractor + torso fallback
+    ├── tracker.py           # 2D Kalman + Hungarian multi-object tracker
+    ├── homography.py        # 2D projective transform & bird's-eye radar
+    ├── zone_manager.py      # JSON polygon zones & intrusion checks
+    ├── zone_editor_ui.py    # Interactive zone editor UI
+    ├── kinematics.py        # Trajectory smoothing & metric speed/accel
+    ├── event_detector.py    # Fall FSM & zone entry/exit logic
+    ├── dataset.py           # 30-frame normalized sequence buffer
+    ├── model.py             # MotionMLP, Motion1DCNN, MotionLSTM
+    ├── alert_manager.py     # Timestamped alert snapshot capture
+    ├── visualizer.py        # HUD overlay, CSV logger & heatmaps
+    └── pipeline.py          # Unified pipeline orchestrator
+```
+
+---
+
+*ISTIC Borj Cédria — GLSI3 — Mini Projet Data Science (2026–2027)*
