@@ -1,0 +1,12 @@
+[
+    {
+        "name": "Zone Test - Salle Serveurs",
+        "points": [
+            [480, 150],
+            [740, 150],
+            [740, 420],
+            [480, 420]
+        ],
+        "is_restricted": true
+    }
+]
