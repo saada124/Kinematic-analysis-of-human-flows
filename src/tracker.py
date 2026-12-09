@@ -7,6 +7,7 @@ Suivi multi-personnes avec identités persistantes (MOT - Multi-Object Tracking)
 - Isolation complète des moteurs (KinematicsEngine, EventDetector, SequenceBuffer) par piste
 """
 
+from collections import deque
 from typing import List, Dict, Tuple, Optional
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -130,7 +131,8 @@ class PersonTrack:
             fall_angle_deg=fall_angle_deg,
             virtual_line=virtual_line
         )
-        self.seq_buffer = SequenceBuffer(seq_len=seq_len)
+        self.seq_buffer = SequenceBuffer(seq_len=seq_len, fps=fps)
+        self.prob_history = deque(maxlen=7)
 
     def predict(self) -> Tuple[float, float]:
         """Avance le filtre de Kalman d'un pas de temps."""

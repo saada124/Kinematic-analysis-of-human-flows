@@ -26,9 +26,17 @@ class MotionMLP(nn.Module):
     Sortie : logits pour les 4 classes (Immobile, Marche, Course, Chute).
     """
 
-    def __init__(self, seq_len: int = 30, num_landmarks: int = 33, num_classes: int = 4, dropout: float = 0.3):
+    def __init__(
+        self,
+        seq_len: int = 30,
+        num_landmarks: int = 33,
+        num_classes: int = 4,
+        dropout: float = 0.3,
+        features_per_frame: Optional[int] = None
+    ):
         super(MotionMLP, self).__init__()
-        in_features = seq_len * num_landmarks * 2
+        self.features_per_frame = features_per_frame or (num_landmarks * 2)
+        in_features = seq_len * self.features_per_frame
 
         self.net = nn.Sequential(
             nn.Linear(in_features, 512),
@@ -61,9 +69,16 @@ class Motion1DCNN(nn.Module):
     Entrée : (Batch, seq_len, num_landmarks, 2) ou (Batch, seq_len, num_landmarks * 2).
     """
 
-    def __init__(self, num_landmarks: int = 33, num_classes: int = 4, dropout: float = 0.25):
+    def __init__(
+        self,
+        num_landmarks: int = 33,
+        num_classes: int = 4,
+        dropout: float = 0.25,
+        features_per_frame: Optional[int] = None
+    ):
         super(Motion1DCNN, self).__init__()
-        in_channels = num_landmarks * 2  # 66 canaux par pas de temps
+        self.features_per_frame = features_per_frame or (num_landmarks * 2)
+        in_channels = self.features_per_frame  # 66 ou 72 canaux par pas de temps
 
         self.conv1 = nn.Conv1d(in_channels, 64, kernel_size=3, padding=1)
         self.bn1 = nn.BatchNorm1d(64)
@@ -106,10 +121,12 @@ class MotionLSTM(nn.Module):
         hidden_size: int = 64,
         num_layers: int = 2,
         num_classes: int = 4,
-        dropout: float = 0.25
+        dropout: float = 0.25,
+        features_per_frame: Optional[int] = None
     ):
         super(MotionLSTM, self).__init__()
-        input_size = num_landmarks * 2
+        self.features_per_frame = features_per_frame or (num_landmarks * 2)
+        input_size = self.features_per_frame
 
         self.lstm = nn.LSTM(
             input_size=input_size,
@@ -158,7 +175,18 @@ def load_motion_model(model_type: str = "mlp") -> Tuple[Optional[nn.Module], boo
     if not os.path.exists(ckpt_path):
         return None, flatten
 
-    model = cls()
-    model.load_state_dict(torch.load(ckpt_path, map_location="cpu", weights_only=True))
+    state_dict = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+    # Détection automatique de la dimension d'entrée (66 squelette seul ou 72 enrichi)
+    if key == "mlp" and "net.0.weight" in state_dict:
+        features_per_frame = int(state_dict["net.0.weight"].shape[1]) // 30
+    elif key == "cnn1d" and "conv1.weight" in state_dict:
+        features_per_frame = int(state_dict["conv1.weight"].shape[1])
+    elif key == "lstm" and "lstm.weight_ih_l0" in state_dict:
+        features_per_frame = int(state_dict["lstm.weight_ih_l0"].shape[1])
+    else:
+        features_per_frame = 66
+
+    model = cls(features_per_frame=features_per_frame)
+    model.load_state_dict(state_dict)
     model.eval()
     return model, flatten
