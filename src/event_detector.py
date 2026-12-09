@@ -188,7 +188,7 @@ class EventDetector:
         aspect_ratio = self.calculate_bbox_aspect_ratio(pose, frame_shape)
         fsm_state = self._update_fall_fsm(torso_angle, vy_px_s, speed, aspect_ratio, current_time)
 
-        if fsm_state == "CHUTE_CONFIRMEE":
+        if fsm_state in ("IMPACT", "CHUTE_CONFIRMEE"):
             movement_state = "Chute"
         elif speed > self.running_speed_m_s:
             movement_state = "Course"

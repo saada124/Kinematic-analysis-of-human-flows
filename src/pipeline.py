@@ -163,17 +163,36 @@ class SurveillancePipeline:
             alerts = evt_data["alerts"]
             all_alerts.extend(alerts)
 
-            # Inférence du modèle IA sur fenêtre glissante de 30 frames
+            # Inférence du modèle IA sur fenêtre glissante de 30 frames + lissage temporel
             trk.seq_buffer.add(trk.pose, frame.shape)
             ai_movement = rule_movement
+            ai_conf = 0.0
             if self.ai_model is not None and trk.seq_buffer.is_ready():
-                inp = trk.seq_buffer.get_tensor(flatten=self.requires_flatten)
+                include_kin = getattr(self.ai_model, "features_per_frame", 66) > 66
+                inp = trk.seq_buffer.get_tensor(
+                    flatten=self.requires_flatten,
+                    include_kinematics=include_kin
+                )
                 with torch.no_grad():
                     logits = self.ai_model(inp)
-                    pred_idx = int(torch.argmax(logits, dim=1).item())
-                    ai_movement = IDX_TO_CLASS.get(pred_idx, rule_movement)
+                    probs = torch.softmax(logits, dim=1).squeeze(0).cpu().numpy()
+                trk.prob_history.append(probs)
+                avg_probs = np.mean(trk.prob_history, axis=0)
+                pred_idx = int(np.argmax(avg_probs))
+                ai_conf = float(avg_probs[pred_idx])
+                ai_movement = IDX_TO_CLASS.get(pred_idx, rule_movement)
 
-            display_movement = f"{rule_movement} | {self.model_type.upper()}: {ai_movement}"
+                # Fusion hybride IA + Physique (FSM chute + seuils de vitesse)
+                if fall_fsm in ("IMPACT", "CHUTE_CONFIRMEE") or float(avg_probs[3]) >= 0.70:
+                    fused_movement = "Chute"
+                elif ai_conf >= 0.55:
+                    fused_movement = ai_movement
+                else:
+                    fused_movement = rule_movement
+            else:
+                fused_movement = rule_movement
+
+            display_movement = f"{fused_movement} | {self.model_type.upper()}: {ai_movement}"
 
             # Accumulation carte de chaleur & journal CSV
             self.heatmap_gen.add_point(trk.centroid, radius=18)
