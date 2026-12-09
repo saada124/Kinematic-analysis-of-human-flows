@@ -5,7 +5,6 @@ __pycache__/
 data/raw_videos/*.mp4
 data/raw_videos/*.avi
 outputs/logs/*.csv
-outputs/heatmaps/*.png
 outputs/alerts/*.jpg
 outputs/annotated_output.mp4
 cahiers_des_charges (1).pdf
