@@ -134,5 +134,3 @@ We trained and compared **3 PyTorch architectures** from scratch on normalized 3
 ```
 
 ---
-
-*ISTIC Borj Cédria — GLSI3 — Mini Projet Data Science (2026–2027)*
