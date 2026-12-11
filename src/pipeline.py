@@ -10,6 +10,7 @@ Assemble :
 - Capture automatique de snapshots d'alertes, logs CSV et cartes de chaleur
 """
 
+import os
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 import torch
@@ -66,8 +67,13 @@ class SurveillancePipeline:
         self.frame_shape = frame_shape
         self.model_type = model_type
 
+        pose_model_path = (
+            "models/pose_landmarker_lite.task"
+            if os.path.exists("models/pose_landmarker_lite.task")
+            else "models/pose_landmarker_full.task"
+        )
         self.pose_detector = PoseDetector(
-            model_path="models/pose_landmarker_full.task",
+            model_path=pose_model_path,
             num_poses=num_poses,
             running_mode="video"
         )

@@ -13,7 +13,12 @@ Extrait des séquences de 30 frames (72 caractéristiques/frame : 66 pose normal
 """
 
 import os
+os.environ.setdefault("GLOG_minloglevel", "3")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+os.environ.setdefault("ABSL_MIN_LOG_LEVEL", "3")
+
 import glob
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import List, Tuple
 import cv2
 import numpy as np
@@ -23,14 +28,15 @@ from src.dataset import extract_frame_features, TOTAL_FEATURE_DIM
 from src.model import CLASSES, CLASS_TO_IDX
 
 
-VIDEO_EXTENSIONS = ("*.mp4", "*.avi", "*.mov", "*.mkv")
+VIDEO_EXTENSIONS = ("*.mp4", "*.avi", "*.mov", "*.mkv", "*.webm", "*.ogv")
 
 
 def extract_windows_from_video(
     video_path: str,
     detector: PoseDetector,
     seq_len: int = 30,
-    stride: int = 5
+    stride: int = 5,
+    max_frames: int = 300
 ) -> List[np.ndarray]:
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
@@ -45,7 +51,7 @@ def extract_windows_from_video(
     prev_mid_hip = None
     frame_idx = 0
 
-    while True:
+    while frame_idx < max_frames:
         ret, frame = cap.read()
         if not ret:
             break
@@ -95,6 +101,28 @@ def augment_window(window: np.ndarray, rng: np.random.Generator) -> List[np.ndar
     return augmented
 
 
+def _process_video_worker(args: Tuple[str, int, int, int]) -> Tuple[str, List[np.ndarray]]:
+    vpath, seq_len, stride, max_frames = args
+    # Redirect OS-level stderr (fd 2) so LiteRT/MediaPipe C++ INFO/WARNING logs don't spam the console
+    devnull_fd = os.open(os.devnull, os.O_WRONLY)
+    saved_stderr_fd = os.dup(2)
+    os.dup2(devnull_fd, 2)
+    os.close(devnull_fd)
+    try:
+        detector = PoseDetector(
+            model_path="models/pose_landmarker_full.task",
+            num_poses=1,
+            running_mode="video"
+        )
+        windows = extract_windows_from_video(vpath, detector, seq_len=seq_len, stride=stride, max_frames=max_frames)
+        if hasattr(detector, "landmarker") and hasattr(detector.landmarker, "close"):
+            detector.landmarker.close()
+    finally:
+        os.dup2(saved_stderr_fd, 2)
+        os.close(saved_stderr_fd)
+    return vpath, windows
+
+
 def build_dataset(
     raw_dir: str = "data/raw_videos",
     out_path: str = "data/processed/dataset.npz",
@@ -130,29 +158,30 @@ def build_dataset(
         n_val = max(1, int(round(len(video_files) * val_ratio))) if len(video_files) > 1 else 0
         val_videos = set(video_files[:n_val])
 
-        print(f"[CLASSE {cls_name}] {len(video_files)} vidéos ({len(val_videos)} val, {len(video_files) - len(val_videos)} train)")
+        workers = min(os.cpu_count() or 4, 8)
+        print(f"[CLASSE {cls_name}] {len(video_files)} vidéos ({len(val_videos)} val, {len(video_files) - len(val_videos)} train) | {workers} workers", flush=True)
 
-        for vpath in video_files:
-            # Un détecteur vidéo par clip pour réinitialiser les timestamps MediaPipe
-            detector = PoseDetector(
-                model_path="models/pose_landmarker_full.task",
-                num_poses=1,
-                running_mode="video"
-            )
-            windows = extract_windows_from_video(vpath, detector, seq_len=seq_len, stride=stride)
-            detector.close()
-
-            is_val = vpath in val_videos
-            for w in windows:
-                if is_val:
-                    X_val_list.append(w)
-                    y_val_list.append(cls_idx)
-                else:
-                    X_train_list.append(w)
-                    y_train_list.append(cls_idx)
-                    for aug in augment_window(w, rng):
-                        X_train_list.append(aug)
+        total_v = len(video_files)
+        tasks = [(vpath, seq_len, stride, 300) for vpath in video_files]
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            futures = {executor.submit(_process_video_worker, t): t[0] for t in tasks}
+            for idx_v, fut in enumerate(as_completed(futures), 1):
+                vpath, windows = fut.result()
+                filled = int(20 * idx_v / total_v)
+                bar = "#" * filled + "-" * (20 - filled)
+                print(f"\r  [{bar}] {idx_v}/{total_v} | {os.path.basename(vpath):<32} ({len(windows)} win)", end="", flush=True)
+                is_val = vpath in val_videos
+                for w in windows:
+                    if is_val:
+                        X_val_list.append(w)
+                        y_val_list.append(cls_idx)
+                    else:
+                        X_train_list.append(w)
                         y_train_list.append(cls_idx)
+                        for aug in augment_window(w, rng):
+                            X_train_list.append(aug)
+                            y_train_list.append(cls_idx)
+        print()  # newline after class progress bar
 
     if not X_train_list:
         print("\n[ERREUR] Aucune fenêtre extraite. Ajoutez des vidéos dans data/raw_videos/<Classe>/ puis relancez.")

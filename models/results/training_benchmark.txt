@@ -1,0 +1,38 @@
+=== Step 2/3: Training benchmark models ===
+========================================================================
+
+[Dataset Réel] data/processed/dataset.npz | Train=3117, Val/Test=288, Features=72
+
+--- Entraînement : MLP (1,272,964 paramètres) ---
+  Époque 05/25 | Loss: 0.3607 | Train: 86.3% | Val: 57.3%
+  Époque 10/25 | Loss: 0.2206 | Train: 91.4% | Val: 70.8%
+  Époque 15/25 | Loss: 0.1734 | Train: 93.4% | Val: 70.5%
+  Époque 20/25 | Loss: 0.1383 | Train: 94.5% | Val: 72.6%
+  Époque 25/25 | Loss: 0.1171 | Train: 95.6% | Val: 71.5%
+
+--- Entraînement : 1D-CNN (113,412 paramètres) ---
+  Époque 05/25 | Loss: 0.2599 | Train: 90.1% | Val: 61.8%
+  Époque 10/25 | Loss: 0.1472 | Train: 94.7% | Val: 71.5%
+  Époque 15/25 | Loss: 0.0884 | Train: 96.6% | Val: 67.0%
+  Époque 20/25 | Loss: 0.0609 | Train: 97.6% | Val: 78.5%
+  Époque 25/25 | Loss: 0.0648 | Train: 97.6% | Val: 75.3%
+
+--- Entraînement : Bi-LSTM (178,756 paramètres) ---
+  Époque 05/25 | Loss: 0.1921 | Train: 92.7% | Val: 78.5%
+  Époque 10/25 | Loss: 0.1019 | Train: 95.7% | Val: 74.7%
+  Époque 15/25 | Loss: 0.0416 | Train: 98.3% | Val: 77.1%
+  Époque 20/25 | Loss: 0.0198 | Train: 99.1% | Val: 77.1%
+  Époque 25/25 | Loss: 0.0141 | Train: 99.4% | Val: 76.0%
+
+========================================================================
+  TABLEAU COMPARATIF FINAL (TEST SET)
+========================================================================
+ Modèle  Accuracy (%)  Macro F1 (%)  Latence CPU (ms)  Paramètres  Taille Poids (KB) Cible ISTIC (>=85%)
+    MLP         73.61         66.92             0.365     1272964             4987.3                 NON
+ 1D-CNN         78.47         75.83             0.982      113412              453.8                 NON
+Bi-LSTM         78.47         75.41             1.888      178756              705.8                 NON
+========================================================================
+[Benchmark] Résultats exportés dans :
+  - outputs/benchmark/benchmark_results.csv
+  - outputs/benchmark/benchmark_comparison.png
+  - outputs/benchmark/confusion_matrices.png

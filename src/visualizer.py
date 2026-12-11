@@ -81,6 +81,9 @@ class HeatmapGenerator:
         color_heatmap = cv2.applyColorMap(norm, cv2.COLORMAP_JET)
 
         mask = norm > 15
+        if color_heatmap.shape[:2] != base_frame.shape[:2]:
+            color_heatmap = cv2.resize(color_heatmap, (base_frame.shape[1], base_frame.shape[0]))
+            mask = cv2.resize(mask.astype(np.uint8), (base_frame.shape[1], base_frame.shape[0])) > 0
         blended = base_frame.copy()
         blended[mask] = cv2.addWeighted(base_frame, 1 - alpha, color_heatmap, alpha, 0)[mask]
         return blended

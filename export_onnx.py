@@ -11,6 +11,10 @@ Vérifie également la parité numérique exacte entre PyTorch et ONNX Runtime (
 
 import os
 import time
+import warnings
+import logging
+warnings.filterwarnings("ignore")
+logging.getLogger().setLevel(logging.ERROR)
 from typing import Dict, List, Tuple
 import numpy as np
 import pandas as pd

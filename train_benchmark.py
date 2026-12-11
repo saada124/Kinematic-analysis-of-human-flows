@@ -269,8 +269,10 @@ def train_single_model(
 
 
 def run_benchmark(epochs: int = 25, batch_size: int = 32):
+    torch.set_num_threads(os.cpu_count() or 4)
+    device_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else f"CPU ({os.cpu_count()} threads)"
     print("=" * 72)
-    print("  ISTIC GLSI3 - BENCHMARK COMPLET : MLP vs 1D-CNN vs Bi-LSTM")
+    print(f"  ISTIC GLSI3 - BENCHMARK COMPLET ({device_name})")
     print("=" * 72)
 
     os.makedirs("models/checkpoints", exist_ok=True)
@@ -290,9 +292,11 @@ def run_benchmark(epochs: int = 25, batch_size: int = 32):
         else:
             val_set = train_set
             test_set = train_set
-        train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True)
-        val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False)
-        test_loader = DataLoader(test_set, batch_size=batch_size, shuffle=False)
+        dl_workers = min(4, os.cpu_count() or 2)
+        pin_mem = torch.cuda.is_available()
+        train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True, num_workers=dl_workers, pin_memory=pin_mem, persistent_workers=True)
+        val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False, num_workers=dl_workers, pin_memory=pin_mem, persistent_workers=True)
+        test_loader = DataLoader(test_set, batch_size=batch_size, shuffle=False, num_workers=dl_workers, pin_memory=pin_mem, persistent_workers=True)
         print(f"[Dataset Réel] {npz_path} | Train={len(train_set)}, Val/Test={len(val_set)}, Features={features_per_frame}")
     else:
         X_pose, y = generate_benchmark_dataset(n_samples_per_class=400, seq_len=30, seed=42)
@@ -340,9 +344,11 @@ def run_benchmark(epochs: int = 25, batch_size: int = 32):
         gen = torch.Generator().manual_seed(42)
         train_set, val_set, test_set = random_split(dataset, [n_train, n_val, n_test], generator=gen)
 
-        train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True)
-        val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False)
-        test_loader = DataLoader(test_set, batch_size=batch_size, shuffle=False)
+        dl_workers = min(4, os.cpu_count() or 2)
+        pin_mem = torch.cuda.is_available()
+        train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True, num_workers=dl_workers, pin_memory=pin_mem, persistent_workers=True)
+        val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False, num_workers=dl_workers, pin_memory=pin_mem, persistent_workers=True)
+        test_loader = DataLoader(test_set, batch_size=batch_size, shuffle=False, num_workers=dl_workers, pin_memory=pin_mem, persistent_workers=True)
         print(f"[Dataset Synthétique Enrichi] Total={n_total} | Train={n_train}, Val={n_val}, Test={n_test}, Features={features_per_frame}")
 
     # 2. Définition des 3 modèles candidats

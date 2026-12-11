@@ -1,0 +1,16 @@
+=== Step 3/3: Exporting ONNX
+==========================================================================
+  BILAN EMBARQUÉ ONNX RUNTIME (Cible < 5.0 ms)
+==========================================================================
+ Modèle  PyTorch FP32 (ms)  ONNX FP32 (ms)  ONNX INT8 (ms)  Accélération (x)  Taille FP32 (KB)  Taille INT8 (KB) Parité Max Diff Éligible Edge (<5ms)
+    MLP              0.231           0.125           0.066              1.85            4981.7            1264.8        9.54e-07                  OUI
+ 1D-CNN              0.460           0.177           0.214              2.60             442.2             118.7        9.54e-07                  OUI
+Bi-LSTM              1.337           0.590           0.295              2.26             703.3             191.9        4.77e-07                  OUI
+==========================================================================
+[ONNX] Rapport et graphique exportés dans:
+
+outputs/benchmark/onnx_edge_benchmark.csv
+outputs/benchmark/onnx_latency_comparison.png
+
+[SUCCESS] All 3 steps completed!
+Press any key to continue . . .

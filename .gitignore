@@ -4,6 +4,12 @@ __pycache__/
 .ipynb_checkpoints/
 data/raw_videos/*.mp4
 data/raw_videos/*.avi
+data/raw_videos/*.webm
+data/raw_videos/*/*.mp4
+data/raw_videos/*/*.avi
+data/raw_videos/*/*.webm
+data/raw_videos/*/*.ogv
+data/processed/*.npz
 outputs/logs/*.csv
 outputs/alerts/*.jpg
 outputs/annotated_output.mp4

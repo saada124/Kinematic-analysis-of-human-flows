@@ -317,12 +317,22 @@ with tab_live:
 
             os.makedirs("outputs", exist_ok=True)
             out_path = "outputs/annotated_output.mp4"
-            writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), fps_src, (w, h))
+            is_live_webcam = isinstance(video_source, int)
+            # Downscale large frames (>480px wide) for maximum MediaPipe CPU speed
+            if w > 480:
+                scale_disp = 480.0 / float(w)
+                w, h = 480, int(round(h * scale_disp))
+            else:
+                scale_disp = 1.0
+
+            frame_step = max(1, int(round(fps_src / 25.0))) if (not is_live_webcam and fps_src > 30.0) else 1
+            writer_fps = fps_src / frame_step
+            writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), writer_fps, (w, h))
 
             frame_idx = 0
+            processed_idx = 0
             t_start = time.time()
             last_frame = None
-            is_live_webcam = isinstance(video_source, int)
 
             try:
                 while cap.isOpened() and st.session_state["running"]:
@@ -331,10 +341,17 @@ with tab_live:
                         break
 
                     frame_idx += 1
+                    if frame_step > 1 and (frame_idx % frame_step) != 1:
+                        continue
+
+                    if scale_disp < 1.0:
+                        frame = cv2.resize(frame, (w, h), interpolation=cv2.INTER_AREA)
+
+                    processed_idx += 1
                     last_frame = frame.copy()
                     elapsed_s = max(time.time() - t_start, 1e-3)
                     timestamp_s = elapsed_s if is_live_webcam else (frame_idx / fps_src)
-                    live_fps = frame_idx / elapsed_s
+                    live_fps = processed_idx / elapsed_s
 
                     annotated, telemetry = pipeline.process_frame(
                         frame=frame,
@@ -350,44 +367,45 @@ with tab_live:
                     )
                     writer.write(annotated)
 
-                    # Mise à jour vidéo RGB
-                    rgb_disp = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-                    frame_placeholder.image(rgb_disp, channels="RGB", width="stretch")
+                    # Throttle Streamlit UI updates (every 3 processed frames) to avoid WebSocket bottleneck
+                    if processed_idx % 3 == 1:
+                        rgb_disp = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+                        frame_placeholder.image(rgb_disp, channels="RGB", width="stretch")
 
-                    # Mise à jour KPIs
-                    kpi_fps.metric("Performance (FPS)", f"{live_fps:.1f} FPS")
-                    kpi_people.metric("Personnes suivies", str(telemetry["person_count"]))
-                    if telemetry["alerts"]:
-                        kpi_status.markdown(
-                            f'<div class="status-alert">🚨 ALERTE : {telemetry["alerts"][0]}</div>',
-                            unsafe_allow_html=True
-                        )
-                    else:
-                        kpi_status.markdown('<div class="status-safe">✅ ZONE SÉCURISÉE</div>', unsafe_allow_html=True)
+                        # Mise à jour KPIs
+                        kpi_fps.metric("Performance (FPS)", f"{live_fps:.1f} FPS")
+                        kpi_people.metric("Personnes suivies", str(telemetry["person_count"]))
+                        if telemetry["alerts"]:
+                            kpi_status.markdown(
+                                f'<div class="status-alert">🚨 ALERTE : {telemetry["alerts"][0]}</div>',
+                                unsafe_allow_html=True
+                            )
+                        else:
+                            kpi_status.markdown('<div class="status-safe">✅ ZONE SÉCURISÉE</div>', unsafe_allow_html=True)
 
-                    snaps_all = AlertManager.list_saved_snapshots(limit=4)
-                    kpi_alerts_cnt.metric("Snapshots capturés", str(len(os.listdir("outputs/alerts")) if os.path.exists("outputs/alerts") else 0))
+                        kpi_alerts_cnt.metric("Snapshots capturés", str(len(os.listdir("outputs/alerts")) if os.path.exists("outputs/alerts") else 0))
 
-                    # Tableau des individus suivis
-                    if telemetry["tracks"]:
-                        df_tracks = pd.DataFrame(telemetry["tracks"])
-                        df_tracks = df_tracks[["id", "status", "rule_movement", "fall_fsm", "ai_movement", "speed_m_s", "point_source"]]
-                        df_tracks.columns = ["ID", "Statut", "Règles", "FSM Chute", f"IA ({model_choice.upper()})", "Vitesse (m/s)", "Point Suivi"]
-                        tracks_table_placeholder.dataframe(df_tracks, width="stretch", hide_index=True)
+                        # Tableau des individus suivis
+                        if telemetry["tracks"]:
+                            df_tracks = pd.DataFrame(telemetry["tracks"])
+                            df_tracks = df_tracks[["id", "status", "rule_movement", "fall_fsm", "ai_movement", "speed_m_s", "point_source"]]
+                            df_tracks.columns = ["ID", "Statut", "Règles", "FSM Chute", f"IA ({model_choice.upper()})", "Vitesse (m/s)", "Point Suivi"]
+                            tracks_table_placeholder.dataframe(df_tracks, width="stretch", hide_index=True)
 
-                    # Mise à jour panneau d'alertes & snapshots
-                    if pipeline.alert_manager.recent_alerts:
-                        recent_df = pd.DataFrame([
-                            {
-                                "Heure": a["time_wall"],
-                                "ID": f"#{a['person_id']}",
-                                "Alerte": ", ".join(a["alerts"]),
-                                "Vitesse": f"{a['speed_m_s']} m/s"
-                            }
-                            for a in pipeline.alert_manager.recent_alerts[:6]
-                        ])
-                        alert_feed_placeholder.dataframe(recent_df, width="stretch", hide_index=True)
+                        # Mise à jour panneau d'alertes & snapshots
+                        if pipeline.alert_manager.recent_alerts:
+                            recent_df = pd.DataFrame([
+                                {
+                                    "Heure": a["time_wall"],
+                                    "ID": f"#{a['person_id']}",
+                                    "Alerte": ", ".join(a["alerts"]),
+                                    "Vitesse": f"{a['speed_m_s']} m/s"
+                                }
+                                for a in pipeline.alert_manager.recent_alerts[:6]
+                            ])
+                            alert_feed_placeholder.dataframe(recent_df, width="stretch", hide_index=True)
 
+                    snaps_all = AlertManager.list_saved_snapshots(limit=4) if telemetry["new_snapshots"] else []
                     if telemetry["new_snapshots"] and snaps_all:
                         if enable_sound:
                             import base64
